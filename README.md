@@ -1,93 +1,126 @@
-<h1 align="center">
+<h1 align=center>
     Writer-R1: Dynamic Rubric Mining for Reinforcement Learning of Open-Ended Writing
 </h1>
 
+Open-ended writing poses a different supervision problem from tasks with a unique verifiable answer. A response must satisfy interacting requirements on content, organization, style, format, and length, while many valid realizations remain acceptable. Writer-R1 addresses this problem with **Inductive Rubric Generation (IRG)**, which turns task requirements into explicit criteria for training and assessment.
+
+IRG discovers and consolidates task requirements, then uses controlled revisions to infer the conditions separating partial from fuller satisfaction. The resulting rubrics guide demonstration selection, condition the writer, and define reinforcement learning rewards. At inference, the trained writer generates directly from the user request.
+
+This repository provides utilities for corpus expansion, supervised fine-tuning, Group Sequence Policy Optimization, response generation, rubric-guided revision, and WritingBench evaluation.
+
 ## 🎯 Who Should Pay Attention to Our Work?
 
-* **Researchers in Open-Ended Writing:** Creative and long-form writing has no verifiable reference answer, and static metrics or zero-shot LLM judges give unstable supervision. Writer-R1 converts each request into an explicit rubric with consolidated dimensions and observable scoring levels, so quality becomes checkable rather than implied.
-* **RL Practitioners on Non-Verifiable Tasks:** Math and code benefit from automatic verification, while open-ended responses do not. Writer-R1 derives sequence-level rewards from mined rubrics and optimizes them with GSPO, requiring no human annotation and no trained reward model.
-* **LLM Evaluation Researchers:** The mined criteria rival human-curated rubrics when guiding frontier writers, transfer across six target models, and produce consistent rankings under four LLM evaluators and expert assessment, offering a scalable alternative to fixed benchmarks.
-* **Developers of Efficient LLMs:** At the 4B and 8B scales, Writer-R1 surpasses general-purpose models above 100B parameters and a 32B writing specialist on WritingBench, and a compact RubricGen-4B supplies task-specific criteria at inference with only the user request as input.
+* **Researchers in Open-Ended Writing:** Broad dimensions such as clarity, depth, and relevance often leave the evidence required for higher scores unspecified. Writer-R1 connects task requirements with observable indicators of fulfillment, providing a more precise basis for supervising diverse writing tasks.
+* **RL Practitioners on Non-Verifiable Tasks:** Mathematical answers and code can be checked automatically, but writing quality cannot be reduced to a single correctness test. Writer-R1 derives sequence-level rewards from stored rubrics and optimizes them with GSPO, without training a separate reward network.
+* **LLM Evaluation Researchers:** The resulting criteria improve direct answering across six target writers in fixed-parameter revision experiments. Improvements are also consistent across four LLM evaluators and independent assessment by four experts.
+* **Developers of Efficient LLMs:** At the 4B and 8B scales, Writer-R1 surpasses general-purpose models above 100B parameters and a 32B writing specialist on WritingBench. Both trained writers require only the user request at inference.
 
 ## ✨ Core Contributions
 
-1. **Inductive Rubric Generation (IRG).**
-   IRG adapts the open, axial, and selective coding stages of Grounded Theory into three instructed LLM operations that build a rubric `R(q) = {(d_k, a_k, B_k)}` from each prompt. Discovery proposes 15 to 20 candidate dimensions with rationales, at least half specific to the request; consolidation merges them into 5 to 8 dimensions with explicit assessment scopes, so no property is rewarded twice and no decisive requirement is pruned; scoring specification writes 5 to 8 consecutive two-point intervals per dimension (`I_{k,m} = {2m-1, 2m}`), whose adjacent levels differ in observable evidence. Separating discovery from consolidation lets the two decisions use different granularities, which single-pass generation cannot express.
+1. **Inductive Rubric Generation**
 
-2. **One Specification for Generation and Reward.**
-   The writer input is the direct concatenation `x_q = q ⊕ serialize(R(q))`, so the model reads the exact criteria that later score its output. The same rubric selects SFT demonstrations and defines the RL reward `r(q,y) = Σ s_k(y,q) / Σ s_k^max`, a maximum-weighted average of normalized dimension scores. Each rubric is built once per prompt and reused across sampled responses and policy updates, which amortizes construction cost and keeps the assessment basis fixed while the policy changes.
+   IRG represents each task-specific rubric as `R(q) = {(d_k, a_k, B_k)}`, where dimensions, assessment scopes, and scoring descriptions vary with the request. Requirement discovery and consolidation establish complementary assessment targets. Verified local revisions then reveal the evidence separating successive levels of satisfaction, allowing IRG to refine scoring descriptions while preserving dimension identities and score intervals.
 
-3. **A 19K Prompt-Rubric Corpus with SFT + GSPO Training.**
-   The 6K LongWrite prompts are expanded with Qwen3-32B under two reconstruction strategies, length-aware rewriting and rewriting with length recovery, followed by manual review and decontamination against WritingBench and HelloBench at a 0.10 token-trigram overlap threshold. SFT trains on 15K best-of-five demonstrations selected by the rubric; RL continues on the remaining prompts with groups of 8 responses, sequence-level importance ratios, clipping at `ε = 3e-4` and `ε_high = 4e-4`, KL coefficient 0.01, and dynamic resampling of zero-variance groups.
+2. **One Specification for Generation and Reward**
 
-4. **RubricGen-4B and Cross-Model Rubric Transfer.**
-   A compact generator trained on all 19K prompt-rubric pairs predicts the rubric for a new request, so inference requires only the writing request from the user. Mined criteria also guide writers that never saw them in training: applied as revision feedback to DeepSeek-V3.2-Exp, RubricGen-4B criteria reach 0.864 on WritingBench, above human-curated rubrics at 0.838 and Kimi-K2 criteria at 0.849.
+   During training, the writer receives `x_q = q ⊕ serialize(R(q))`, so its input contains the same criteria used for supervision. The rubric selects SFT demonstrations and defines the RL reward `r(q,y) = Σ s_k(y,q) / Σ s_k^max`. Each stored rubric remains fixed across sampled responses and policy updates for its prompt, keeping the assessment basis stable throughout optimization.
+
+3. **A 19K Prompt and Rubric Corpus with SFT and GSPO**
+
+   The 6K LongWrite prompts are expanded with Qwen3-32B through length-aware reconstruction and reconstruction with length recovery. Manual review examines task clarity, contextual coherence, constraint consistency, and usable length. Candidates are screened against WritingBench and HelloBench at a 0.10 token-trigram overlap threshold. SFT uses 15K prompts with the highest-scoring original response among five candidates, and RL continues on approximately 4K prompts with groups of eight responses and dynamic resampling.
+
+4. **Request-Only Inference and Broad Empirical Validation**
+
+   Writer-R1 generates directly from user requests at inference. Experiments examine SFT and RL separately, compare rubric construction under a fixed revision budget, and test transfer across six writing models. Automated evaluation and expert assessment provide complementary evidence of writing quality.
 
 ## 📊 Results
 
-We evaluate on WritingBench (1,000 requests spanning six domains and 100 subdomains, scored by its dedicated critic) and HelloBench (five long-form tasks, scored by DeepSeek-V3.2-Exp), with Qwen3-4B and Qwen3-8B as backbones.
+WritingBench contains 1,000 requests spanning six domains and 100 subdomains and is scored by its dedicated critic. HelloBench covers five long-form tasks and is evaluated with DeepSeek-V3.2-Exp using the benchmark evaluation program.
 
-* **WritingBench overall.** Writer-R1-4B and Writer-R1-8B score **0.863** and **0.871**, the two highest results in the comparison, improving over their backbones by **0.182** and **0.158**. Both surpass the strongest general-purpose baseline Kimi-K2 (0.859) and the strongest writing-specialized baseline LongWriter-Zero-32B (0.802), with gains in all six domains and all style, format, and length metrics.
-* **HelloBench.** Writer-R1-4B improves from 0.641 to 0.700 and Writer-R1-8B from 0.682 to **0.733**, leading LongWriter-Zero-32B (0.713) with a mean output of 1,835 words versus 2,712. The quality gain does not come from writing longer.
-* **Construction ablation.** Under matched budgets, IRG exceeds one-shot direct rubric generation by **0.097** after both SFT and SFT+RL. Direct generation without structure scores below training with no rubrics at all (0.719 vs 0.725), while RL adds +0.047 on top of either construction method.
-* **Robustness across evaluators.** Writer-R1-8B ranks first under every evaluation source: DeepSeek-V3.2-Exp, Qwen3-235B-A22B, GLM-5.1, Kimi-K2, and averaged scores from four human experts. Human assessment rises from 0.546 to **0.708** at 4B and from 0.592 to **0.741** at 8B, ahead of LongWriter-Zero-32B at 0.684.
+| Model | WritingBench | HelloBench |
+| --- | ---: | ---: |
+| Qwen3-4B | 0.681 | 0.641 |
+| **Writer-R1-4B** | **0.868** | **0.706** |
+| Qwen3-8B | 0.713 | 0.682 |
+| **Writer-R1-8B** | **0.877** | **0.740** |
+
+* **WritingBench:** Writer-R1 improves over its 4B and 8B backbones by **0.187** and **0.164**, respectively. Both variants exceed LongWriter-Zero-32B at 0.802 and Kimi-K2 at 0.859, with gains across all six domains and every reported requirement metric relative to their backbones.
+* **HelloBench:** Writer-R1-4B improves from 0.641 to 0.706, and Writer-R1-8B improves from 0.682 to **0.740**. The 8B model leads the evaluated systems overall, exceeding LongWriter-Zero-32B by 0.027 with a mean output length of 1,844 words rather than 2,712 words.
+* **Training Stages:** At 4B, the backbone, SFT, and SFT+RL scores on WritingBench are 0.681, 0.821, and 0.868. At 8B, they are 0.713, 0.834, and 0.877. RL adds **0.047** and **0.043** over the corresponding SFT checkpoints.
+* **Rubric Construction under a Fixed Revision Budget:** After four Kimi-K2 revisions, the initial specification A, budget-matched conventional refinement B, and full IRG C score 0.893, 0.896, and **0.904**, respectively. Full IRG improves on A by 0.011 and on B by 0.008.
+* **Robustness across Evaluators:** Writer-R1-8B ranks first overall under DeepSeek-V3.2-Exp, Qwen3-235B-A22B, GLM-5.1, Kimi-K2, and human assessment. Average scores from four experts rise from 0.546 to **0.709** at 4B and from 0.592 to **0.748** at 8B.
+* **Cross-Writer Transfer:** Rubric-guided revision improves on direct answering for all six target writers. Source rankings vary across writers, indicating that transfer performance depends on both the criteria and the target model.
 
 ## 🛠️ Quick Start
 
 ### Installation
 
-The data and evaluation scripts rely on vLLM, Transformers, an OpenAI-compatible client, jsonlines, and pandas. Training uses LLaMA-Factory for SFT and MS-Swift with DeepSpeed ZeRO-3 for RL.
+Response generation and evaluation use vLLM, Transformers, an OpenAI-compatible client, jsonlines, and pandas. Training uses LLaMA-Factory for SFT and MS-Swift with DeepSpeed ZeRO-3 for RL.
 
 ```bash
-pip install vllm transformers openai jsonlines pandas tqdm
+pip install vllm transformers openai requests jsonlines pandas tqdm
 pip install llamafactory ms-swift deepspeed
 ```
 
-API endpoints and keys for the constructor, writer, and evaluator models are configured in `src/llm/` and `evaluator/`. `generate_rubric_direct.py` instead loads a local checkpoint through vLLM by setting `model_name_or_path` at the top of the file.
+Before running, configure model paths, API endpoints, and credentials in the relevant scripts and launch configurations. API wrappers are located in `src/llm/` and `evaluator/`.
 
-### Corpus Expansion and Rubric Mining
+### Corpus Expansion
+
+The expansion utilities reconstruct writing prompts while preserving the broad task type, language, and comparable difficulty. The iterative variant additionally recovers context and detail when a reconstruction becomes too short.
 
 ```bash
-# Expand prompts and sample responses through an OpenAI-compatible endpoint
-python expand_corpus.py --query_file prompts.jsonl --output_folder data/output
+python expand_corpus.py \
+    --query_file prompts.jsonl \
+    --output_folder data/output
 
-# Three-stage IRG construction (input and output paths set in __main__)
-python generate_rubric.py
-
-# Single-call rubric generation, the DRG baseline in the ablation
-python generate_rubric_direct.py
+python expand_corpus_cycle.py \
+    --query_file prompts.jsonl \
+    --output_folder data/output_cycle
 ```
 
-`Example.json` shows one request with its mined rubric, including dimension names, scope descriptions, and per-interval level text. The code uses the term checklist for what the paper calls a rubric; they denote the same object.
-
-### Inference and Rubric-Guided Revision
+### Response Generation and Rubric-Guided Revision
 
 ```bash
-# Direct answering on the benchmark
-python generate_response.py --query_file benchmark_query/benchmark_all.jsonl --output_file responses.jsonl
+# Direct answering from benchmark requests
+python generate_response.py \
+    --query_file benchmark_query/benchmark_all.jsonl \
+    --output_file responses.jsonl
 
-# Iterative revision under rubric feedback (transfer study)
-python revise_with_rubric.py      --query_file benchmark_query/benchmark_all.jsonl --output_folder runs/single_model
-python revise_with_rubric_dual.py --query_file benchmark_query/benchmark_all.jsonl --output_folder runs/writer_reviewer
+# Iterative revision with a single model
+python revise_with_rubric.py \
+    --query_file benchmark_query/benchmark_all.jsonl \
+    --output_folder runs/single_model
+
+# Iterative revision with separate writer and reviewer models
+python revise_with_rubric_dual.py \
+    --query_file benchmark_query/benchmark_all.jsonl \
+    --output_folder runs/writer_reviewer
 ```
 
-### Evaluation
+The revision protocol permits an initial draft followed by at most four revisions. A normalized rubric score of 0.9 triggers acceptance; otherwise, the highest-scoring draft is returned. Model parameters remain fixed throughout revision.
+
+### WritingBench Evaluation
 
 ```bash
-# Score responses against their rubrics
-python evaluate_benchmark.py --evaluator critic \
+# Score responses against the benchmark criteria
+python evaluate_benchmark.py \
+    --evaluator critic \
     --query_criteria_file benchmark_query/benchmark_all.jsonl \
     --input_file responses.jsonl \
     --output_file eval/scores.jsonl
 
-# Aggregate domain and requirement scores into an Excel report
-python calculate_scores.py --score_dir eval/ --output_excel results.xlsx
+# Aggregate overall, domain, and requirement scores into Excel
+python calculate_scores.py \
+    --score_dir eval/ \
+    --output_excel results.xlsx
 ```
+
+The benchmark JSONL files store evaluation criteria under the `checklist` field. `Example.json` illustrates the request, criteria, and response data format. The evaluation scripts score existing responses against these stored criteria.
 
 ### Training
 
 ```bash
-# Stage 1: SFT with LLaMA-Factory
+# Stage 1: full-parameter SFT with LLaMA-Factory
 bash train_bash1/full_sft_qwen3.sh
 
 # Stage 2: GSPO with MS-Swift; start the rollout server first
@@ -95,40 +128,46 @@ bash train_bash2/vllm_qwen3.sh
 bash train_bash2/gspo_qwen3.sh
 ```
 
-Key settings, matching the configuration reported in the paper:
+The supplied launch configurations target Qwen3-4B by default. Set the corresponding Qwen3-8B checkpoint and output paths to train the 8B variant. Configure the SFT dataset in LLaMA-Factory and the RL dataset path in `train_bash2/gspo_qwen3.sh` before launching training.
+
+During SFT and RL, each training input contains the request and its serialized rubric. `train_bash2/reward.py` implements the MS-Swift reward plugin. It scores each sampled response against the stored rubric, sums valid dimension scores and their maxima, and returns their ratio clipped to `[0, 1]`.
+
+Key settings reported in the paper:
 
 | Setting | Value |
 | --- | --- |
-| SFT / RL data | 15K / about 4K prompt-rubric pairs |
-| Demonstration selection | best of 5 Qwen3-32B candidates under the rubric |
-| Constructor and reward model | Qwen3-32B |
+| SFT / RL allocation | 15K / approximately 4K instances |
+| Teacher candidates per SFT prompt | 5 Qwen3-32B responses |
+| Training content and reward evaluator | Qwen3-32B |
+| SFT learning rate / epochs | 1e-5 / 1 |
+| SFT sequence cutoff | 16,384 tokens |
+| SFT warm-up / validation fraction | 0.10 / 0.002 |
+| RL learning rate / epochs | 1e-6 / 2 |
+| RL maximum input length | 8,192 tokens |
 | Group size / dynamic resampling | 8 responses / up to 3 attempts |
-| GSPO clipping | ε = 3e-4, ε_high = 4e-4 |
-| KL coefficient | 0.01 |
+| GSPO clipping offsets | ε = 3e-4, ε_high = 4e-4 |
+| KL coefficient / maximum gradient norm | 0.01 / 1.0 |
 | Rollout decoding | temperature 1.0, top-p 0.9, top-k 50, max 4,096 tokens |
+| Benchmark decoding | float16, temperature 0.7, top-p 0.8 |
 | Precision and parallelism | bf16, DeepSpeed ZeRO-3, NVIDIA A800 80GB |
-
-`train_bash2/reward.py` implements the rubric-based reward as an MS-Swift plugin, scoring each sampled response against the stored rubric and aggregating per-dimension scores by their maxima.
 
 ## 📁 Repository Structure
 
-```
-├── generate_rubric.py             # IRG: discovery, consolidation, scoring specification
-├── generate_rubric_direct.py      # Single-call rubric generation (DRG baseline, local vLLM)
-├── expand_corpus.py               # Corpus expansion and response sampling (multi-threaded)
-├── expand_corpus_cycle.py         # Iterative variant of the expansion pipeline
+```text
+├── expand_corpus.py               # Prompt expansion
+├── expand_corpus_cycle.py         # Iterative expansion with length recovery
 ├── generate_response.py           # Direct benchmark inference
 ├── revise_with_rubric.py          # Rubric-guided revision with a single model
-├── revise_with_rubric_dual.py     # Rubric-guided revision with a separate reviewer
-├── evaluate_benchmark.py          # Rubric-based scoring of benchmark responses
-├── calculate_scores.py            # Domain and requirement aggregation, Excel export
-├── prompt.py                      # Evaluation prompts and scoring rules
-├── Example.json                   # One request with its mined rubric
-├── benchmark_query/               # WritingBench prompts and style/format/length subsets
+├── revise_with_rubric_dual.py     # Revision with separate writer and reviewer models
+├── evaluate_benchmark.py          # Criterion-level scoring of benchmark responses
+├── calculate_scores.py            # Overall, domain, and requirement aggregation
+├── prompt.py                      # Evaluation prompt and scoring rules
+├── Example.json                   # Example request, criteria, and response
+├── benchmark_query/               # WritingBench prompts and requirement subsets
 ├── evaluator/                     # Critic and LLM scoring clients
 ├── src/llm/                       # OpenAI-compatible API wrappers
 ├── train_bash1/                   # SFT launcher and LLaMA-Factory configuration
-└── train_bash2/                   # GSPO launcher, rubric reward plugin, rollout server
+└── train_bash2/                   # GSPO launcher, reward plugin, and rollout server
 ```
 
 ## 📄 License
